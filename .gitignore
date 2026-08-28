@@ -1,0 +1,81 @@
+# Operating-system and editor files
+.DS_Store
+.vscode/
+__pycache__/
+*.py[cod]
+.Rhistory
+.RData
+.Rproj.user/
+config/paths.env
+config/paths.local.env
+
+# Private study inputs and participant-linked material
+inputs_adv_ana/
+metadata.csv
+shot_gun_barcodes.txt
+tosamples.txt
+Top_30_species.csv
+*.xls
+*.xlsx
+*.rds
+
+# Large or sensitive legacy workspaces; keep only the documented public
+# pipeline and approved release figures in version control.
+Bins_all/
+Bins_HQ/
+Bins_all_tax_gtdbtk/
+Results/
+Res_figures/
+output_tables/
+maaslin2/
+logs/
+Rplots.pdf
+diversity.png
+tree.log
+
+# Environments and logs
+.venv/
+venv/
+env/
+logs/
+*.out
+*.err
+slurm-*.out
+
+# Never publish raw or participant-level data without explicit approval
+data/raw/
+data/interim/
+data/processed/
+*.fastq
+*.fq
+*.fastq.gz
+*.fq.gz
+metadata*.csv
+*metadata*.csv
+*metadata*.xlsx
+
+# Local manuscript drafts, reviewer comments, and participant-linked tables
+manuscript/*.docx
+manuscript/*.pdf
+results/*by_sample*.csv
+results/*unknown*.csv
+results/*summary*.md
+
+# Large reproducible inputs generated on HPC
+QC/
+Assembly/
+HUMANN3/raw/
+kraken2_reads_*/
+
+# Participant-level and run-specific results
+results_LRTI136/
+!results_LRTI136/
+!results_LRTI136/final_manuscript_figures/
+!results_LRTI136/final_manuscript_figures/*.png
+!results_LRTI136/final_manuscript_figures/*.pdf
+!results_LRTI136/final_manuscript_figures/*.svg
+!results_LRTI136/final_manuscript_figures/*.tiff
+results_LRTI136/final_manuscript_figures/*_data.tsv
+!results_LRTI136/final_manuscript_figures/Figures_2_10_LRTI136_QA_summary.tsv
+!results_LRTI136/metadata/
+!results_LRTI136/metadata/analysis_metadata_audit.tsv

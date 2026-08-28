@@ -1,0 +1,11 @@
+path	role	public_by_default	publication_action
+scripts/	Custom analysis and plotting code	yes	Review scripts and retain the final commit or tag.
+scripts/slurm/	HPC wrappers	yes	Check site-specific paths and resource requests.
+environment.yml	Reproducible downstream environment	yes	Record the solved environment or package versions at release.
+config/paths.example.env	Input path template	yes	Keep local paths in ignored config/paths.local.env.
+data/raw/	Raw sequencing data	no	External input only; do not upload to this code repository.
+data/interim/	Participant-linked analysis tables	no	Use controlled access or an approved anonymised deposit.
+inputs_adv_ana/	Source metadata and barcode-linked files	no	Do not upload without ethics/privacy approval.
+Bins_HQ/	MAG FASTA files	no	Confirm consent/licensing and use a suitable archive if permitted.
+results_LRTI136/final_manuscript_figures/	Final figures	conditional	Upload only approved figures and non-sensitive source data.
+docs/	Methods, reproducibility and availability documentation	yes	Update the metadata access route and final manuscript wording before submission.

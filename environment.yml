@@ -1,0 +1,35 @@
+name: wmgs-ltri136
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  # Table-based reproduction and publication figures.
+  - python=3.11
+  - pandas=2.2
+  - numpy=1.26
+  - scipy=1.13
+  - matplotlib=3.8
+  - seaborn=0.13
+  - biopython=1.83
+  # Statistical analyses and R figures.
+  - r-base=4.3
+  - r-data.table
+  - r-dplyr
+  - r-forcats
+  - r-ggplot2
+  - r-ggrepel
+  - r-readr
+  - r-stringr
+  - r-tibble
+  - r-tidyr
+  - r-vegan
+  - r-ape
+  - r-circlize
+  - bioconductor-complexheatmap
+  - bioconductor-maaslin2
+  # Basic command-line utilities used by the wrappers.
+  - bash
+  - coreutils
+
+# Raw-read QC, Kraken2/Bracken, HUMAnN3, MetaWRAP, GTDB-Tk and DeepARG use
+# site-specific databases and are intentionally installed separately on HPC.

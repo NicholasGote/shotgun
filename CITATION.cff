@@ -1,0 +1,13 @@
+cff-version: 1.2.0
+message: "If you use this code, please cite the associated manuscript and this repository."
+title: "Shotgun Metagenomics Analysis Pipeline for the 136-Sample LRTI Analysis"
+type: software
+repository-code: "https://github.com/NicholasGote/shotgun"
+abstract: "Reproducible code for the shotgun metagenomics manuscript, including the final 136-sample LRTI analyses, MAG/ARG summaries and publication figures."
+keywords:
+  - shotgun metagenomics
+  - respiratory infection
+  - microbiome
+  - metagenome-assembled genomes
+  - antimicrobial resistance
+  - reproducible research

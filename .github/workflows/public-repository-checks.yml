@@ -1,0 +1,22 @@
+name: Public repository checks
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Compile Python scripts
+        run: python -m compileall -q scripts
+      - name: Check public release contents
+        run: python scripts/setup/check_public_release.py
+      - name: Check shell syntax
+        run: |
+          find scripts -type f \( -name '*.sh' -o -name '*.sbatch' \) -print0 \\
+            | xargs -0 -n1 bash -n
