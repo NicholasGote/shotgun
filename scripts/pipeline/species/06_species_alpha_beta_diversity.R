@@ -9,7 +9,7 @@ suppressPackageStartupMessages({
 
 raw_args <- commandArgs(trailingOnly = TRUE)
 root_i <- match("--project-root", raw_args)
-root <- if (is.na(root_i)) "/path/to/metagenomics_pipelines" else raw_args[[root_i + 1]]
+root <- if (is.na(root_i)) "/group/sbms004/yxia/metagenomics/metagenomics_pipelines" else raw_args[[root_i + 1]]
 source(file.path(root, "scripts/pipeline/common/ltri136_helpers.R"))
 source(file.path(root, "scripts/pipeline/common/nature_plot_style.R"))
 args <- parse_ltri_args()
@@ -60,8 +60,10 @@ variance <- round(100 * ordination$eig / sum(ordination$eig[ordination$eig > 0])
 pcoa <- data.frame(sample_id = rownames(ordination$points), PCoA1 = ordination$points[, 1], PCoA2 = ordination$points[, 2], metadata)
 write.table(pcoa, file.path(outdir, "species_bray_pcoa_LRTI136.tsv"), sep = "\t", row.names = FALSE, quote = FALSE)
 
-perm_hosp <- vegan::adonis2(bray ~ Hospitalization + Age_days, data = metadata, permutations = 999)
-perm_age <- vegan::adonis2(bray ~ Age_group + Hospitalization, data = metadata, permutations = 999)
+set.seed(136)
+perm_hosp <- vegan::adonis2(bray ~ Hospitalization + Age_days, data = metadata, permutations = 999, by = "margin")
+set.seed(136)
+perm_age <- vegan::adonis2(bray ~ Age_group + Hospitalization, data = metadata, permutations = 999, by = "margin")
 write.table(as.data.frame(perm_hosp), file.path(outdir, "permanova_hospitalization_adjusted_for_age.tsv"), sep = "\t", quote = FALSE)
 write.table(as.data.frame(perm_age), file.path(outdir, "permanova_age_group_adjusted_for_hospitalization.tsv"), sep = "\t", quote = FALSE)
 

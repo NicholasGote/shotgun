@@ -6,6 +6,27 @@ review, publication and reuse: private inputs are supplied separately, exact
 analysis entry points are documented, and figure outputs are mapped to the
 scripts that generated them.
 
+## Current manuscript figures
+
+The current Figure 1a-c and Figure 3a-b exports are in `figures/final/` as
+PDF and PNG files. Their calculation and the Figure 4 marginal PERMANOVA
+results were checked against the local 136-sample source tables. See
+`docs/CURRENT_FIGURE_VALIDATION.md` for the commands, results and validation
+scope. Use these entry points for the current figures rather than the older
+general figure wrapper below.
+
+```bash
+Rscript scripts/pipeline/common/build_genus_species_palette.R
+Rscript scripts/figures/41_generate_ltri136_final_species_figures.R
+python scripts/analysis/export_figure1_exact_species_stats.py
+Rscript scripts/analysis/audit_figure4_permanova.R
+python scripts/analysis/verify_figure1234_consistency.py
+```
+
+These commands require the approved species table, final metadata, MAG
+summary and existing Figure 4 ordination table at the paths documented in
+the validation note. Study inputs are supplied separately.
+
 ## Repository layout
 
 - `environment.yml`: conda environment specification for table-based analyses

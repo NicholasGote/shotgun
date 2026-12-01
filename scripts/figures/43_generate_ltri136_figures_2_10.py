@@ -15,6 +15,7 @@ from pathlib import Path
 import matplotlib as mpl
 import matplotlib.pyplot as plt
 from matplotlib.colors import LinearSegmentedColormap
+from matplotlib.cm import ScalarMappable
 from matplotlib.patches import Patch
 import numpy as np
 import pandas as pd
@@ -121,10 +122,118 @@ def load_pathways(path: Path) -> pd.DataFrame:
     return table.drop(index=["UNMAPPED", "UNINTEGRATED"], errors="ignore")
 
 
-def annotation_colors(metadata: pd.DataFrame, samples: list[str]) -> pd.DataFrame:
-    age = metadata.loc[samples, "Age_group"].map(AGE_COLORS).fillna("#D9D9D9")
-    hosp = metadata.loc[samples, "hosp"].map(HOSP_COLORS).fillna("#D9D9D9")
-    return pd.DataFrame({"Hospitalization": hosp, "Age": age}, index=samples)
+def _kraken_report_rate(path: Path) -> tuple[float, int, int]:
+    """Return classified fraction, classified reads, and total reads from a Kraken2 report."""
+    root_reads = None
+    unclassified_reads = 0
+    with path.open(encoding="utf-8", errors="replace") as handle:
+        for line in handle:
+            fields = line.rstrip("\n").split("\t")
+            if len(fields) < 6:
+                fields = line.split()
+            if len(fields) < 6:
+                continue
+            try:
+                clade_reads = int(fields[1])
+            except ValueError:
+                continue
+            rank = fields[3]
+            name = " ".join(fields[5:]).strip().lower()
+            if rank == "U" or name == "unclassified":
+                unclassified_reads += clade_reads
+            elif rank == "R" or name == "root":
+                root_reads = clade_reads
+    if root_reads is None:
+        raise ValueError(f"Could not find a Kraken2 root row in {path}")
+    total_reads = root_reads + unclassified_reads
+    if total_reads <= 0:
+        raise ValueError(f"Kraken2 report has no readable reads: {path}")
+    classified_reads = root_reads
+    return classified_reads / total_reads, classified_reads, total_reads
+
+
+def load_kraken2_mapping_rates(path: Path) -> pd.Series:
+    """Load sample-level Kraken2 mapping rates from a CSV or a report directory.
+
+    A CSV must contain ``sample`` and either ``mapping_rate`` (fraction or percent),
+    or ``classified_reads`` and ``total_reads``. A directory is scanned recursively
+    for ``*.report`` files; the parent directory name is used as the sample ID.
+    """
+    if path.is_file():
+        table = pd.read_csv(path)
+        if "sample" not in table.columns:
+            raise ValueError("Kraken2 rate CSV must contain a sample column.")
+        table["sample"] = table["sample"].map(clean_sample_id)
+        if "mapping_rate" in table.columns:
+            rates = pd.to_numeric(table["mapping_rate"], errors="coerce")
+            if rates.max(skipna=True) > 1:
+                rates = rates / 100.0
+        elif {"classified_reads", "total_reads"}.issubset(table.columns):
+            classified = pd.to_numeric(table["classified_reads"], errors="coerce")
+            total = pd.to_numeric(table["total_reads"], errors="coerce")
+            rates = classified / total
+        else:
+            raise ValueError(
+                "Kraken2 rate CSV must contain mapping_rate, or classified_reads and total_reads."
+            )
+        return pd.Series(rates.to_numpy(), index=table["sample"]).dropna()
+
+    if not path.is_dir():
+        raise FileNotFoundError(f"Kraken2 input not found: {path}")
+    rows = []
+    reports = sorted(path.rglob("*.report"))
+    if not reports:
+        raise FileNotFoundError(f"No *.report files found under {path}")
+    for report in reports:
+        rate, classified, total = _kraken_report_rate(report)
+        rows.append(
+            {
+                "sample": clean_sample_id(report.parent.name),
+                "mapping_rate": rate,
+                "classified_reads": classified,
+                "total_reads": total,
+            }
+        )
+    table = pd.DataFrame(rows).drop_duplicates("sample", keep="first")
+    return pd.Series(table["mapping_rate"].to_numpy(), index=table["sample"])
+
+
+def annotation_colors(
+    metadata: pd.DataFrame,
+    samples: list[str],
+    read_depth: pd.Series | None = None,
+    mapping_rate: pd.Series | None = None,
+    pathway_signal: pd.Series | None = None,
+) -> tuple[pd.DataFrame, object | None, object | None, object | None]:
+    age = metadata.loc[samples, "Age_group"].astype(object).map(AGE_COLORS).fillna("#D9D9D9")
+    hosp = metadata.loc[samples, "hosp"].astype(object).map(HOSP_COLORS).fillna("#D9D9D9")
+    colors = pd.DataFrame({"Hospitalization": hosp, "Age": age}, index=samples)
+    depth_norm = None
+    mapping_norm = None
+    pathway_norm = None
+    if read_depth is not None:
+        depth = pd.to_numeric(read_depth.loc[samples], errors="coerce")
+        if depth.isna().any() or (depth <= 0).any():
+            raise ValueError("Read-depth annotation contains missing or non-positive values.")
+        depth_log = np.log10(depth)
+        depth_norm = mpl.colors.Normalize(vmin=float(depth_log.min()), vmax=float(depth_log.max()))
+        depth_cmap = mpl.colormaps["magma"]
+        colors["Read depth"] = depth_log.map(lambda value: mpl.colors.to_hex(depth_cmap(depth_norm(value))))
+    if mapping_rate is not None:
+        rates = pd.to_numeric(mapping_rate.loc[samples], errors="coerce")
+        if rates.isna().any() or ((rates < 0) | (rates > 1)).any():
+            raise ValueError("Kraken2 mapping-rate annotation must be between 0 and 1.")
+        mapping_norm = mpl.colors.Normalize(vmin=0, vmax=1)
+        mapping_cmap = mpl.colormaps["YlGnBu"]
+        colors["Kraken2 mapping"] = rates.map(lambda value: mpl.colors.to_hex(mapping_cmap(mapping_norm(value))))
+    if pathway_signal is not None:
+        signal = pd.to_numeric(pathway_signal.loc[samples], errors="coerce")
+        if signal.isna().any() or (signal < 0).any():
+            raise ValueError("Pathway-assigned signal annotation contains missing or negative values.")
+        pathway_norm = mpl.colors.Normalize(vmin=float(signal.min()), vmax=float(signal.max()))
+        pathway_cmap = mpl.colormaps["YlOrRd"]
+        colors["Pathway signal"] = signal.map(lambda value: mpl.colors.to_hex(pathway_cmap(pathway_norm(value))))
+    return colors, depth_norm, mapping_norm, pathway_norm
 
 
 def add_annotation_labels(grid: sns.matrix.ClusterGrid) -> None:
@@ -152,6 +261,37 @@ def add_clinical_legend(grid: sns.matrix.ClusterGrid) -> None:
     )
 
 
+def add_read_depth_legend(grid: sns.matrix.ClusterGrid, norm: object) -> None:
+    cmap = mpl.colormaps["magma"]
+    sm = ScalarMappable(norm=norm, cmap=cmap)
+    sm.set_array([])
+    cax = grid.fig.add_axes([0.82, 0.845, 0.14, 0.018])
+    cbar = grid.fig.colorbar(sm, cax=cax, orientation="horizontal")
+    cbar.ax.set_title("Read depth (log10 pairs)", fontsize=7, pad=3)
+    cbar.ax.tick_params(labelsize=6, length=2, pad=1)
+
+
+def add_mapping_rate_legend(grid: sns.matrix.ClusterGrid, norm: object) -> None:
+    cmap = mpl.colormaps["YlGnBu"]
+    sm = ScalarMappable(norm=norm, cmap=cmap)
+    sm.set_array([])
+    cax = grid.fig.add_axes([0.82, 0.805, 0.14, 0.018])
+    cbar = grid.fig.colorbar(sm, cax=cax, orientation="horizontal")
+    cbar.ax.set_title("Kraken2 classified reads", fontsize=7, pad=3)
+    cbar.ax.xaxis.set_major_formatter(mpl.ticker.PercentFormatter(1.0, decimals=0))
+    cbar.ax.tick_params(labelsize=6, length=2, pad=1)
+
+
+def add_pathway_signal_legend(grid: sns.matrix.ClusterGrid, norm: object) -> None:
+    cmap = mpl.colormaps["YlOrRd"]
+    sm = ScalarMappable(norm=norm, cmap=cmap)
+    sm.set_array([])
+    cax = grid.fig.add_axes([0.82, 0.765, 0.14, 0.018])
+    cbar = grid.fig.colorbar(sm, cax=cax, orientation="horizontal")
+    cbar.ax.set_title("Pathway-assigned signal (%)", fontsize=7, pad=3)
+    cbar.ax.tick_params(labelsize=6, length=2, pad=1)
+
+
 def make_figure2(species: pd.DataFrame, metadata: pd.DataFrame, outdir: Path) -> dict[str, object]:
     samples = [sample for sample in species.columns if sample in metadata.index]
     if len(samples) != 136:
@@ -159,7 +299,7 @@ def make_figure2(species: pd.DataFrame, metadata: pd.DataFrame, outdir: Path) ->
     species = species.loc[:, samples]
     top = species.mean(axis=1).sort_values(ascending=False).head(30).index
     plot = species.loc[top, samples]
-    colors = annotation_colors(metadata, samples)
+    colors, _, _, _ = annotation_colors(metadata, samples)
 
     grid = sns.clustermap(
         plot,
@@ -183,7 +323,7 @@ def make_figure2(species: pd.DataFrame, metadata: pd.DataFrame, outdir: Path) ->
     grid.ax_cbar.set_title("Relative Abundance", fontsize=9, pad=8)
     add_clinical_legend(grid)
     grid.fig.suptitle(
-        "Figure 2. Species abundance across the final 136-LRTI analysis set",
+        "Fig. 2",
         x=0.02,
         y=1.01,
         ha="left",
@@ -200,7 +340,15 @@ def make_figure2(species: pd.DataFrame, metadata: pd.DataFrame, outdir: Path) ->
     return {"n_samples": len(samples), "n_species": len(top), "data": f"{base}_data.tsv"}
 
 
-def make_figure10(pathways: pd.DataFrame, metadata: pd.DataFrame, mapping_path: Path, outdir: Path) -> dict[str, object]:
+def make_figure10(
+    pathways: pd.DataFrame,
+    metadata: pd.DataFrame,
+    mapping_path: Path,
+    outdir: Path,
+    read_depth: pd.Series | None = None,
+    mapping_rate: pd.Series | None = None,
+    pathway_signal: pd.Series | None = None,
+) -> dict[str, object]:
     samples = [sample for sample in pathways.columns if sample in metadata.index]
     if len(samples) != 136:
         raise ValueError(f"Figure 10 expected 136 matched samples, found {len(samples)}")
@@ -234,9 +382,9 @@ def make_figure10(pathways: pd.DataFrame, metadata: pd.DataFrame, mapping_path: 
         linecolor="#263238",
         ax=ax,
     )
-    ax.set_xlabel("log10(CPM + 1)")
+    ax.set_xlabel(r"MetaCyc pathway abundance, $\log_{10}(\mathrm{CPM} + 1)$")
     ax.set_ylabel("Pathway")
-    ax.set_title("Figure 10A. MetaCyc pathway superclasses", loc="left", fontweight="bold", fontsize=10)
+    ax.set_title("Fig. 10a", loc="left", fontweight="bold", fontsize=10)
     ax.grid(axis="x", color="#E6E6E6", linewidth=0.5)
     ax.set_axisbelow(True)
     fig.tight_layout()
@@ -246,7 +394,9 @@ def make_figure10(pathways: pd.DataFrame, metadata: pd.DataFrame, mapping_path: 
     log_pathways = np.log10(pathways + 1)
     top = log_pathways.mean(axis=1).sort_values(ascending=False).head(30).index
     plot = log_pathways.loc[top, samples]
-    colors = annotation_colors(metadata, samples)
+    colors, depth_norm, mapping_norm, pathway_norm = annotation_colors(
+        metadata, samples, read_depth, mapping_rate, pathway_signal
+    )
     white_blue_green = LinearSegmentedColormap.from_list(
         "white_blue_green",
         ["#FFFFFF", "#EAF4F4", "#B7D8D6", "#66B2B2", "#2C7F8D", "#155D74", "#0B3954"],
@@ -269,8 +419,14 @@ def make_figure10(pathways: pd.DataFrame, metadata: pd.DataFrame, mapping_path: 
     grid.ax_heatmap.set_ylabel("")
     grid.ax_cbar.set_title("log10(CPM + 1)", fontsize=9, pad=8)
     add_clinical_legend(grid)
+    if depth_norm is not None:
+        add_read_depth_legend(grid, depth_norm)
+    if mapping_norm is not None:
+        add_mapping_rate_legend(grid, mapping_norm)
+    if pathway_norm is not None:
+        add_pathway_signal_legend(grid, pathway_norm)
     grid.fig.suptitle(
-        "Figure 10B. Top 30 detailed MetaCyc pathways",
+        "Fig. 10b",
         x=0.02,
         y=1.01,
         ha="left",
@@ -279,11 +435,36 @@ def make_figure10(pathways: pd.DataFrame, metadata: pd.DataFrame, mapping_path: 
     )
     base = outdir / "Figure_10b_LRTI136_top_detailed_pathways_heatmap"
     save_cluster_grid(grid, base)
+    if read_depth is not None:
+        clustered_samples = [samples[i] for i in grid.dendrogram_col.reordered_ind]
+        pd.DataFrame(
+            {
+                "cluster_position": range(1, len(clustered_samples) + 1),
+                "sample": clustered_samples,
+                "clean_read_pairs": [read_depth.loc[sample] for sample in clustered_samples],
+            }
+        ).to_csv(
+            outdir / "Figure_10b_LRTI136_clustered_sample_order_read_depth.tsv",
+            sep="\t",
+            index=False,
+        )
     plt.close(grid.fig)
 
     top_table = plot.copy()
     top_table.insert(0, "pathway", top_table.index)
     top_table.to_csv(f"{base}_data.tsv", sep="\t", index=False)
+    if read_depth is not None:
+        read_depth.loc[samples].rename("clean_read_pairs").to_csv(
+            outdir / "Figure_10b_LRTI136_read_depth_annotation.tsv", sep="\t", header=True
+        )
+    if mapping_rate is not None:
+        mapping_rate.loc[samples].rename("kraken2_mapping_rate").to_csv(
+            outdir / "Figure_10b_LRTI136_kraken2_mapping_annotation.tsv", sep="\t", header=True
+        )
+    if pathway_signal is not None:
+        pathway_signal.loc[samples].rename("pathway_assigned_signal_percent").to_csv(
+            outdir / "Figure_10b_LRTI136_pathway_signal_annotation.tsv", sep="\t", header=True
+        )
     return {
         "n_samples": len(samples),
         "n_top_level_categories": len(category_values),
@@ -300,6 +481,21 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--pathways", type=Path, default=DEFAULT_PATHWAYS)
     parser.add_argument("--top-level-map", type=Path, default=DEFAULT_MAP)
     parser.add_argument("--outdir", type=Path, default=DEFAULT_OUT)
+    parser.add_argument(
+        "--read-depth",
+        type=Path,
+        help="Optional CSV with sample and read_pairs columns for the heatmap annotation bar.",
+    )
+    parser.add_argument(
+        "--figure10-only",
+        action="store_true",
+        help="Regenerate only Figure 10 outputs and leave Figure 2 unchanged.",
+    )
+    parser.add_argument(
+        "--kraken2-rates",
+        type=Path,
+        help="Kraken2 report directory or CSV with sample and mapping_rate/classified_reads/total_reads.",
+    )
     return parser.parse_args()
 
 
@@ -309,15 +505,35 @@ def main() -> None:
     metadata = load_metadata(args.metadata)
     species = load_species(args.species)
     pathways = load_pathways(args.pathways)
-    fig2 = make_figure2(species, metadata, args.outdir)
-    fig10 = make_figure10(pathways, metadata, args.top_level_map, args.outdir)
-    pd.DataFrame(
+    read_depth = None
+    if args.read_depth:
+        depth_table = pd.read_csv(args.read_depth)
+        if not {"sample", "read_pairs"}.issubset(depth_table.columns):
+            raise ValueError("--read-depth must contain sample and read_pairs columns.")
+        depth_table["sample"] = depth_table["sample"].map(clean_sample_id)
+        read_depth = (
+            pd.to_numeric(depth_table.drop_duplicates("sample").set_index("sample")["read_pairs"], errors="coerce")
+        )
+    mapping_rate = None
+    if args.kraken2_rates:
+        mapping_rate = load_kraken2_mapping_rates(args.kraken2_rates)
+    # HUMAnN CPM is scaled per million; convert the summed pathway CPM to a
+    # percentage-like pathway-assigned signal for the annotation bar.
+    pathway_signal = pathways.sum(axis=0) / 10_000.0
+    fig2 = None if args.figure10_only else make_figure2(species, metadata, args.outdir)
+    fig10 = make_figure10(
+        pathways, metadata, args.top_level_map, args.outdir, read_depth, mapping_rate, pathway_signal
+    )
+    rows = []
+    if fig2 is not None:
+        rows.append({"figure": "Figure 2", "n_samples": fig2["n_samples"], "n_features": fig2["n_species"]})
+    rows.extend(
         [
-            {"figure": "Figure 2", "n_samples": fig2["n_samples"], "n_features": fig2["n_species"]},
             {"figure": "Figure 10A", "n_samples": fig10["n_samples"], "n_features": fig10["n_top_level_categories"]},
             {"figure": "Figure 10B", "n_samples": fig10["n_samples"], "n_features": fig10["n_detailed_pathways"]},
         ]
-    ).to_csv(args.outdir / "Figures_2_10_LRTI136_QA_summary.tsv", sep="\t", index=False)
+    )
+    pd.DataFrame(rows).to_csv(args.outdir / "Figures_2_10_LRTI136_QA_summary.tsv", sep="\t", index=False)
     print(f"Figure 2 written to {args.outdir}")
     print(f"Figure 10 written to {args.outdir}")
 
